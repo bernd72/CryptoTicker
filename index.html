@@ -2217,7 +2217,7 @@ html.ios-home-app body::before, html.ios-home-app #chartOverlay {
 
         <div class="price-area">
 
-            <button type="button" class="price currency-button" id="BTC-price" aria-label="Währung zwischen Euro und US-Dollar wechseln" title="Währung wechseln">
+            <button type="button" class="price currency-button" id="BTC-price" aria-label="Währung zwischen Euro, Dollar und Bitcoin wechseln" title="Währung wechseln">
                 Laden …
             </button>
 
@@ -2291,7 +2291,7 @@ html.ios-home-app body::before, html.ios-home-app #chartOverlay {
 
         <div class="price-area">
 
-            <button type="button" class="price currency-button" id="ETH-price" aria-label="Währung zwischen Euro und US-Dollar wechseln" title="Währung wechseln">
+            <button type="button" class="price currency-button" id="ETH-price" aria-label="Währung zwischen Euro, Dollar und Bitcoin wechseln" title="Währung wechseln">
                 Laden …
             </button>
 
@@ -2365,7 +2365,7 @@ html.ios-home-app body::before, html.ios-home-app #chartOverlay {
 
         <div class="price-area">
 
-            <button type="button" class="price currency-button" id="ADA-price" aria-label="Währung zwischen Euro und US-Dollar wechseln" title="Währung wechseln">
+            <button type="button" class="price currency-button" id="ADA-price" aria-label="Währung zwischen Euro, Dollar und Bitcoin wechseln" title="Währung wechseln">
                 Laden …
             </button>
 
@@ -2439,7 +2439,7 @@ html.ios-home-app body::before, html.ios-home-app #chartOverlay {
 
         <div class="price-area">
 
-            <button type="button" class="price currency-button" id="SOL-price" aria-label="Währung zwischen Euro und US-Dollar wechseln" title="Währung wechseln">
+            <button type="button" class="price currency-button" id="SOL-price" aria-label="Währung zwischen Euro, Dollar und Bitcoin wechseln" title="Währung wechseln">
                 Laden …
             </button>
 
@@ -2562,7 +2562,7 @@ html.ios-home-app body::before, html.ios-home-app #chartOverlay {
 
     <div class="footer">
         <span>Live-Marktdaten · Aktualisierung alle 30 Sekunden</span>
-        <span class="version">V2.9</span>
+        <span class="version">V3.0</span>
     </div>
 
 </div>
@@ -2602,7 +2602,7 @@ html.ios-home-app body::before, html.ios-home-app #chartOverlay {
 
             </div>
 
-            <button type="button" id="chartCurrencyButton" class="currency-switch" aria-label="Währung wechseln">€ / $</button>
+            <button type="button" id="chartCurrencyButton" class="currency-switch" aria-label="Währung wechseln">€ → $</button>
 
             <button
                 id="closeChart"
@@ -2779,37 +2779,77 @@ const COINS = {
    ZUSTAND
 ========================================================= */
 
-let quoteCurrency = localStorage.getItem("cryptoDashboardCurrency") === "USD" ? "USD" : "EUR";
+
+const CURRENCY_ORDER = ["EUR", "USD", "BTC"];
+const CURRENCY_SYMBOLS = { EUR: "€", USD: "$", BTC: "₿" };
+const savedQuoteCurrency = localStorage.getItem("cryptoDashboardCurrency");
+let quoteCurrency = CURRENCY_ORDER.includes(savedQuoteCurrency) ? savedQuoteCurrency : "EUR";
+
+function symbolForCoin(coin) {
+    // BTC/BTC ist kein reales Handelspaar.
+    if (quoteCurrency === "BTC" && coin === "BTC") return "BTCBTC";
+    // Binance bietet liquide USDT-Maerkte als USD-Naeherung.
+    if (quoteCurrency === "USD") return coin + "USDT";
+    return coin + quoteCurrency;
+}
 
 function updateCurrencyButtons() {
+    const next = CURRENCY_ORDER[(CURRENCY_ORDER.indexOf(quoteCurrency) + 1) % CURRENCY_ORDER.length];
     document.querySelectorAll(".currency-button").forEach(button => {
-        button.setAttribute("aria-label", "Aktuell " + quoteCurrency + ". Tippen, um die Währung zu wechseln");
-        button.title = "Währung wechseln (" + quoteCurrency + ")";
+        button.setAttribute("aria-label", "Aktuell " + quoteCurrency + ". Tippen fuer " + next);
+        button.title = "Waehrung: " + quoteCurrency + " – weiter zu " + next;
     });
     const chartButton = document.getElementById("chartCurrencyButton");
     if (chartButton) {
-        chartButton.textContent = quoteCurrency === "EUR" ? "€ → $" : "$ → €";
-        chartButton.setAttribute("aria-label", "Aktuell " + quoteCurrency + ". Währung wechseln");
+        chartButton.textContent = CURRENCY_SYMBOLS[quoteCurrency] + " → " + CURRENCY_SYMBOLS[next];
+        chartButton.setAttribute("aria-label", "Aktuell " + quoteCurrency + ". Zu " + next + " wechseln");
+        // Die gesonderte ETH/BTC-Karte ist fest in BTC notiert.
         chartButton.disabled = selectedCoin === "ETHBTC";
         chartButton.style.visibility = selectedCoin === "ETHBTC" ? "hidden" : "visible";
     }
 }
 
-function toggleCurrency() {
-    quoteCurrency = quoteCurrency === "EUR" ? "USD" : "EUR";
-    localStorage.setItem("cryptoDashboardCurrency", quoteCurrency);
+function applyCurrencyToCoins() {
     for (const coin of ["BTC", "ETH", "ADA", "SOL"]) {
-        COINS[coin].symbol = coin + quoteCurrency;
-        const label = document.querySelector(`[data-coin="${coin}"] .coin-symbol`);
+        COINS[coin].symbol = symbolForCoin(coin);
+        const label = document.querySelector('[data-coin="' + coin + '"] .coin-symbol');
         if (label) label.textContent = coin + " / " + quoteCurrency;
     }
-    document.querySelectorAll(".chart-bottom span").forEach(el => {
-        if (el.dataset.currencyLabel === "true") el.textContent = COINS[selectedCoin].type === "btc" ? "BTC" : quoteCurrency;
-    });
+    const label = document.querySelector('[data-currency-label="true"]');
+    if (label) label.textContent = COINS[selectedCoin].type === "btc" ? "BTC" : quoteCurrency;
     updateCurrencyButtons();
+}
+
+function clearCurrencyValues() {
+    for (const coin of ["BTC", "ETH", "ADA", "SOL"]) {
+        const price = document.getElementById(coin + "-price");
+        if (price) price.textContent = "…";
+        for (const period of ["1h", "24h", "7d", "30d", "365d"]) {
+            for (const suffix of ["", "-amount"]) {
+                const el = document.getElementById(coin + "-" + period + suffix);
+                if (el) {
+                    el.textContent = "…";
+                    el.className = (suffix ? "change-amount " : "change-value ") + "neutral";
+                }
+            }
+        }
+    }
+}
+
+function toggleCurrency() {
+    quoteCurrency = CURRENCY_ORDER[(CURRENCY_ORDER.indexOf(quoteCurrency) + 1) % CURRENCY_ORDER.length];
+    localStorage.setItem("cryptoDashboardCurrency", quoteCurrency);
+    chartLongChangeCache.clear();
+    ++chartChangeRequestId;
+    applyCurrencyToCoins();
+    clearCurrencyValues();
+    updateChartOverviewChanges();
     loadAll();
     const overlay = document.getElementById("chartOverlay");
-    if (overlay && overlay.classList.contains("visible")) loadChart();
+    if (overlay && overlay.classList.contains("visible")) {
+        updateChartLongChanges();
+        loadChart();
+    }
 }
 
 let selectedCoin = "BTC";
@@ -2817,6 +2857,8 @@ let selectedCoin = "BTC";
 let selectedPeriod = "1d";
 
 const resolution = "high";
+
+let chartRequestId = 0;
 
 let currentChartData = [];
 
@@ -3219,42 +3261,22 @@ async function getHistoryDirect(
 
 }
 
-/* Cardano: Binance bietet ADA/USD nicht zuverlässig als direktes Paar.
-   EURUSDT dient als USD-Näherung; bei fehlenden FX-Daten Fehler anzeigen. */
+/* USD nutzt USDT-Handelspaare als Naeherung. BTC/BTC ist konstant 1. */
 async function getPrice(symbol) {
-    if (symbol !== "ADAUSD") return getPriceDirect(symbol);
-    const [adaEur, eurUsd] = await Promise.all([
-        getPriceDirect("ADAEUR"), getPriceDirect("EURUSDT")
-    ]);
-    return adaEur * eurUsd;
+    return symbol === "BTCBTC" ? 1 : getPriceDirect(symbol);
 }
+
 async function get24h(symbol) {
-    if (symbol !== "ADAUSD") return get24hDirect(symbol);
-    const [ada, fx] = await Promise.all([
-        get24hDirect("ADAEUR"), get24hDirect("EURUSDT")
-    ]);
-    return ((1 + ada / 100) * (1 + fx / 100) - 1) * 100;
+    return symbol === "BTCBTC" ? 0 : get24hDirect(symbol);
 }
+
 async function getHistory(symbol, period) {
-    if (symbol !== "ADAUSD") return getHistoryDirect(symbol, period);
-    const [ada, fx] = await Promise.all([
-        getHistoryDirect("ADAEUR", period),
-        getHistoryDirect("EURUSDT", period)
-    ]);
-    const fxByTime = new Map(fx.map(c => [c.time, c]));
-    const result = ada.map(c => {
-        const rate = fxByTime.get(c.time);
-        if (!rate) return null;
-        return {
-            time: c.time,
-            open: c.open * rate.open,
-            high: c.high * rate.high,
-            low: c.low * rate.low,
-            close: c.close * rate.close
-        };
-    }).filter(Boolean);
-    if (!result.length) throw new Error("Keine gemeinsamen ADA/EUR- und EUR/USDT-Kursdaten");
-    return result;
+    if (symbol !== "BTCBTC") return getHistoryDirect(symbol, period);
+    // Echte Zeitstempel, aber immer genau 1 BTC als Kurs.
+    const history = await getHistoryDirect("BTCEUR", period);
+    return history.map(c => ({
+        time: c.time, open: 1, high: 1, low: 1, close: 1
+    }));
 }
 
 /* =========================================================
@@ -3288,15 +3310,10 @@ function formatPrice(value) {
 ========================================================= */
 
 function formatBTCPrice(value) {
-
-    return value.toLocaleString(
-        "de-DE",
-        {
-            minimumFractionDigits: 4,
-            maximumFractionDigits: 6
-        }
-    ) + " BTC";
-
+    return value.toLocaleString("de-DE", {
+        minimumFractionDigits: 4,
+        maximumFractionDigits: 8
+    }) + " BTC";
 }
 
 /* =========================================================
@@ -3310,7 +3327,7 @@ function formatCoinPrice(
 
     if (
         COINS[coin] &&
-        COINS[coin].type === "btc"
+        (COINS[coin].type === "btc" || quoteCurrency === "BTC")
     ) {
 
         return formatBTCPrice(
@@ -3448,8 +3465,8 @@ function formatAbsoluteChange(coin, amount) {
     if (!Number.isFinite(amount)) return "—";
     const sign = amount >= 0 ? "+" : "−";
     const abs = Math.abs(amount);
-    if (COINS[coin] && COINS[coin].type === "btc") {
-        return sign + abs.toLocaleString("de-DE", { minimumFractionDigits: 4, maximumFractionDigits: 6 }) + " BTC";
+    if (COINS[coin] && (COINS[coin].type === "btc" || quoteCurrency === "BTC")) {
+        return sign + abs.toLocaleString("de-DE", { minimumFractionDigits: 4, maximumFractionDigits: 8 }) + " BTC";
     }
     return sign + abs.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (quoteCurrency === "EUR" ? " €" : " $");
 }
@@ -3507,6 +3524,7 @@ async function loadCoin(coin) {
 
     const data =
         COINS[coin];
+    const requestedSymbol = data.symbol;
 
     try {
 
@@ -3520,31 +3538,33 @@ async function loadCoin(coin) {
         ] =
         await Promise.all([
 
-            getPrice(data.symbol),
+            getPrice(requestedSymbol),
 
-            get24h(data.symbol),
+            get24h(requestedSymbol),
 
             getHistory(
-                data.symbol,
+                requestedSymbol,
                 "1h"
             ),
 
             getHistory(
-                data.symbol,
+                requestedSymbol,
                 "1w"
             ),
 
             getHistory(
-                data.symbol,
+                requestedSymbol,
                 "1m"
             ),
 
             getHistory(
-                data.symbol,
+                requestedSymbol,
                 "1y"
             )
 
         ]);
+
+        if (data.symbol !== requestedSymbol) return;
 
         document.getElementById(
             coin + "-price"
@@ -3577,6 +3597,7 @@ async function loadCoin(coin) {
 
     catch (error) {
 
+        if (data.symbol !== requestedSymbol) return;
         console.error(
             coin,
             error
@@ -3697,13 +3718,14 @@ function setLongChartChange(coin, period, history, currentPrice) {
 async function updateChartLongChanges() {
     const coin = selectedCoin;
     const requestId = ++chartChangeRequestId;
+    const cacheKey = coin + ":" + COINS[coin].symbol;
     setChartButtonValues('3y', '…', '…');
     setChartButtonValues('5y', '…', '…');
-    try {        let promise = chartLongChangeCache.get(coin);
+    try {        let promise = chartLongChangeCache.get(cacheKey);
         if (!promise) {
             promise = Promise.all([getHistory(COINS[coin].symbol, '5y'), getPrice(COINS[coin].symbol)]);
-            chartLongChangeCache.set(coin, promise);
-            promise.catch(() => chartLongChangeCache.delete(coin));
+            chartLongChangeCache.set(cacheKey, promise);
+            promise.catch(() => chartLongChangeCache.delete(cacheKey));
         }
         const [history, price] = await promise;
         if (requestId !== chartChangeRequestId || selectedCoin !== coin) return;
@@ -3846,8 +3868,11 @@ function closeChart() {
 
 async function loadChart() {
 
-    const data =
-        COINS[selectedCoin];
+    const requestId = ++chartRequestId;
+    const coin = selectedCoin;
+    const period = selectedPeriod;
+    const data = COINS[coin];
+    const requestedSymbol = data.symbol;
 
     const loading =
         document.getElementById(
@@ -3863,22 +3888,26 @@ async function loadChart() {
 
         const price =
             await getPrice(
-                data.symbol
+                requestedSymbol
             );
+
+        if (requestId !== chartRequestId) return;
 
         document.getElementById(
             "chartCoinPrice"
         ).textContent =
             formatCoinPrice(
-                selectedCoin,
+                coin,
                 price
             );
 
         const history =
             await getHistory(
-                data.symbol,
-                selectedPeriod
+                requestedSymbol,
+                period
             );
+
+        if (requestId !== chartRequestId) return;
 
         currentChartData =
             history;
@@ -3915,6 +3944,7 @@ async function loadChart() {
 
     catch (error) {
 
+        if (requestId !== chartRequestId) return;
         console.error(error);
 
         currentChartData = [];
@@ -3925,7 +3955,7 @@ async function loadChart() {
 
     finally {
 
-        loading.style.display =
+        if (requestId === chartRequestId) loading.style.display =
             "none";
 
     }
@@ -3979,14 +4009,13 @@ function formatChartPrice(value) {
     */
 
     if (
-        COINS[selectedCoin].type === "btc"
+        (COINS[selectedCoin].type === "btc" || quoteCurrency === "BTC")
     ) {
 
-        if (value >= 1) {
-            return value.toFixed(2);
-        }
-
-        return value.toFixed(4);
+        if (value >= 0.1) return value.toFixed(4);
+        if (value >= 0.01) return value.toFixed(6);
+        if (value >= 0.001) return value.toFixed(7);
+        return value.toFixed(8);
 
     }
 
@@ -5142,14 +5171,7 @@ window.addEventListener(
    START
 ========================================================= */
 
-for (const coin of ["BTC", "ETH", "ADA", "SOL"]) {
-    COINS[coin].symbol = coin + quoteCurrency;
-    const label = document.querySelector(`[data-coin="${coin}"] .coin-symbol`);
-    if (label) label.textContent = coin + " / " + quoteCurrency;
-}
-updateCurrencyButtons();
-const currencyLabel = document.querySelector('[data-currency-label="true"]');
-if (currencyLabel) currencyLabel.textContent = quoteCurrency;
+applyCurrencyToCoins();
 loadAll();
 
 /*
