@@ -189,20 +189,36 @@ footer { justify-content: center; gap: 8px; min-height: clamp(38px, 7dvh, 72px);
     .coin-title .icon { width: 23px; height: 23px }
     #delta strong, #delta b { font-size: 11px }
 }
-/* Private Bestandsanzeige: außerhalb des normalen Layouts. */
-#market-title {
-    font: inherit; letter-spacing: inherit; color: inherit; white-space: nowrap;
+/* Private Bestandsanzeige: gut erreichbar, ohne Layoutverschiebung. */
+#market footer { justify-content: flex-start; gap: 7px; flex-shrink: 0; min-height: max(44px, clamp(38px, 7dvh, 72px)); }
+#market footer #dot { flex: none }
+#market footer #status { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+#portfolio-button {
+    flex: none; min-height: 44px; padding: 0 12px; border: 1px solid #3e526c;
+    border-radius: 10px; background: #212733; color: #f5f6fa; font-size: 13px; font-weight: 650;
     touch-action: none; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none;
 }
+#portfolio-button:active { background: #3e526c }
 #portfolio-hold {
     position: fixed; inset: 0; z-index: 20; display: grid; place-items: center;
     padding: 18px; background: #090a0ccc; pointer-events: none;
 }
 #portfolio-value {
-    max-width: 100%; padding: 24px clamp(12px,4vw,36px);
+    width: min(100%,560px); padding: clamp(12px,4vw,24px);
     border: 1px solid #3e526c; border-radius: 20px; background: #1a1b20;
-    font-size: clamp(24px,7vw,48px); font-weight: 650; letter-spacing: -.035em;
     text-align: center; overflow-wrap: anywhere;
+}
+#portfolio-value > small { display: block; font-size: 14px }
+#portfolio-sum { display: block; margin: 6px 0 14px; font-size: clamp(24px,7vw,48px); font-weight: 650; letter-spacing: -.035em }
+#portfolio-changes { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(88px,100%),1fr)); gap: 6px }
+.portfolio-change { min-width: 0; padding: 9px 3px; border: 1px solid var(--line); border-radius: 9px; background: #212733 }
+.portfolio-change small, .portfolio-change strong, .portfolio-change .portfolio-amount { display: block }
+.portfolio-change strong { margin: 5px 0; font-size: 15px }
+.portfolio-change .portfolio-amount { font-size: 12px }
+@media (max-height: 420px) {
+    #portfolio-value { padding: 12px }
+    #portfolio-sum { font-size: 26px; margin: 4px 0 8px }
+    .portfolio-change { padding: 6px 3px }
 }
 #portfolio-editor {
     color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 20px;
@@ -231,9 +247,9 @@ footer { justify-content: center; gap: 8px; min-height: clamp(38px, 7dvh, 72px);
 </head>
 <body>
 <main id="market">
-    <header><h1><button id="market-title" type="button" aria-label="Crypto Markt – gedrückt halten für Guthaben, doppelt tippen zum Bearbeiten" title="Gedrückt halten: Guthaben · Doppelt tippen: Bestand bearbeiten">Crypto Markt</button></h1><div class="currency" role="group" aria-label="Währung der Übersicht"></div></header>
+    <header><h1>Crypto Markt</h1><div class="currency" role="group" aria-label="Währung der Übersicht"></div></header>
     <div id="coins"></div>
-    <footer><span id="dot"></span><span id="status"></span></footer>
+    <footer><span id="dot"></span><span id="status"></span><button id="portfolio-button" type="button" aria-label="Guthaben – gedrückt halten für Gesamtwert, doppelt tippen zum Bearbeiten" title="Gedrückt halten: Guthaben · Doppelt tippen: Bestand bearbeiten">Guthaben</button></footer>
 </main>
 <section id="chart" hidden aria-label="Kursverlauf">
     <header>
@@ -267,7 +283,13 @@ footer { justify-content: center; gap: 8px; min-height: clamp(38px, 7dvh, 72px);
         </div>
     </div>
 </section>
-<div id="portfolio-hold" hidden><div id="portfolio-value" role="status" aria-live="polite"></div></div>
+<div id="portfolio-hold" hidden>
+    <div id="portfolio-value" role="status" aria-live="polite">
+        <small>Gesamtguthaben</small>
+        <strong id="portfolio-sum"></strong>
+        <div id="portfolio-changes"></div>
+    </div>
+</div>
 <dialog id="portfolio-editor" aria-labelledby="portfolio-heading">
     <form method="dialog" id="portfolio-form" autocomplete="off">
         <h2 id="portfolio-heading">Krypto-Bestand einrichten</h2>
@@ -412,8 +434,17 @@ const portfolioCoins = ["BTC","ETH","ADA","SOL"];
 const portfolioKey = "cryptoTickerPortfolioV1";
 const portfolioFormatter = new Intl.NumberFormat("de-DE", {style:"currency",currency:"EUR"});
 const portfolioQuotes = new Map();
+const portfolioStarts = new Map();
 const portfolioEditor = $("portfolio-editor");
-const portfolioTitle = $("market-title");
+const portfolioButton = $("portfolio-button");
+const portfolioCards = new Map();
+for (const p of overviewPeriods) {
+    const card = document.createElement("div");
+    card.className = "portfolio-change";
+    card.innerHTML = '<small>' + periods[p][0] + '</small><strong></strong><span class="portfolio-amount"></span>';
+    $("portfolio-changes").append(card);
+    portfolioCards.set(p,card);
+}
 let portfolioAmounts = loadPortfolioAmounts();
 let portfolioPriceRequest = null;
 let portfolioPointer = null, portfolioKeyHeld = false, portfolioLastTap = null;
@@ -439,44 +470,77 @@ function readPortfolioForm() {
     const entries = portfolioCoins.map(coin => [coin,normalizeHolding($("holding-"+coin).value)]);
     return entries.some(([,value]) => value === null) ? null : Object.fromEntries(entries);
 }
+function rememberPortfolioStart(coin,p,value) {
+    const rate = Number(value);
+    if (Number.isFinite(rate) && rate > 0) {
+        portfolioStarts.set(coin+":"+p,{rate,time:Date.now()});
+    }
+}
 function rememberEuroPrice(coin,ticker) {
     const rate = Number(ticker.lastPrice);
     if (Number.isFinite(rate) && rate > 0) {
         portfolioQuotes.set(coin,{rate,time:Date.now()});
+        rememberPortfolioStart(coin,"1d",ticker.openPrice);
         renderPortfolio();
     }
 }
-function portfolioValue(amounts) {
-    if (!amounts) return "Ungültige Coin-Anzahl";
+function rememberPortfolioHistory(coin,p,series) {
+    rememberPortfolioStart(coin,p,series[0]?.open);
+    renderPortfolio();
+    return series;
+}
+function portfolioRateTotal(amounts,p = null) {
+    if (!amounts) return null;
     let total = 0;
+    const now = Date.now();
     for (const coin of portfolioCoins) {
         const amount = Number(amounts[coin]);
         if (!amount) continue;
-        const quote = portfolioQuotes.get(coin);
-        if (!quote || Date.now()-quote.time > 90000)
-            return portfolioPriceRequest ? "Kurse werden geladen …" : "Kurse nicht verfügbar";
+        const quote = p ? portfolioStarts.get(coin+":"+p) : portfolioQuotes.get(coin);
+        if (!quote || now-quote.time > 90000) return null;
         total += amount*quote.rate;
     }
-    return Number.isFinite(total) ? portfolioFormatter.format(total) : "Ungültiger Gesamtwert";
+    return Number.isFinite(total) ? total : null;
+}
+function portfolioValue(amounts) {
+    if (!amounts) return "Ungültige Coin-Anzahl";
+    const total = portfolioRateTotal(amounts);
+    return total !== null ? portfolioFormatter.format(total) :
+        portfolioPriceRequest ? "Kurse werden geladen …" : "Kurse nicht verfügbar";
 }
 function renderPortfolio() {
-    if (!$("portfolio-hold").hidden)
-        $("portfolio-value").textContent = portfolioValue(portfolioAmounts);
+    if (!$("portfolio-hold").hidden) {
+        const total = portfolioRateTotal(portfolioAmounts);
+        $("portfolio-sum").textContent = portfolioValue(portfolioAmounts);
+        for (const [p,card] of portfolioCards) {
+            const start = portfolioRateTotal(portfolioAmounts,p);
+            const diff = total !== null && start !== null ? total-start : null;
+            const pct = card.querySelector("strong");
+            const amount = card.querySelector(".portfolio-amount");
+            card.className = "portfolio-change " + tone(diff ?? 0);
+            pct.textContent = diff !== null && start > 0 ? percent(diff/start*100) : "—";
+            amount.textContent = diff !== null ? sign(diff)+portfolioFormatter.format(Math.abs(diff)) : "—";
+        }
+    }
     if (portfolioEditor.open)
         $("portfolio-total").textContent = portfolioValue(readPortfolioForm());
 }
 function refreshPortfolioPrices() {
     if (portfolioPriceRequest) return portfolioPriceRequest;
-    if (portfolioCoins.every(coin => Date.now()-(portfolioQuotes.get(coin)?.time ?? 0) < 30000)) {
-        renderPortfolio();
-        return;
+    const fresh = quote => Date.now()-(quote?.time ?? 0) < 30000;
+    const tasks = [];
+    // Ausschließlich öffentliche EUR-Paare und Zeiträume abfragen, nie Bestandsdaten.
+    // query() teilt bereits laufende Anfragen mit der Marktübersicht.
+    for (const coin of portfolioCoins) {
+        if (!fresh(portfolioQuotes.get(coin)) || !fresh(portfolioStarts.get(coin+":1d")))
+            tasks.push(query("ticker/24hr",{symbol:coin+"EUR"}).then(ticker => rememberEuroPrice(coin,ticker)));
+        for (const p of overviewPeriods) {
+            if (p !== "1d" && !fresh(portfolioStarts.get(coin+":"+p)))
+                tasks.push(historyFor(coin+"EUR",p).then(series => rememberPortfolioHistory(coin,p,series)));
+        }
     }
-    // Immer dieselben vier öffentlichen Kurse, unabhängig vom eigenen Bestand.
-    // query() verwendet ggf. bereits laufende Kursabfragen der Übersicht mit.
-    portfolioPriceRequest = Promise.allSettled(portfolioCoins.map(async coin => {
-        const ticker = await query("ticker/24hr",{symbol:coin+"EUR"});
-        rememberEuroPrice(coin,ticker);
-    })).finally(() => {
+    if (!tasks.length) { renderPortfolio(); return; }
+    portfolioPriceRequest = Promise.allSettled(tasks).finally(() => {
         portfolioPriceRequest = null;
         renderPortfolio();
     });
@@ -491,7 +555,11 @@ function showPortfolio() {
 }
 function hidePortfolio() {
     $("portfolio-hold").hidden = true;
-    $("portfolio-value").textContent = "";
+    $("portfolio-sum").textContent = "";
+    for (const card of portfolioCards.values()) {
+        card.querySelector("strong").textContent = "";
+        card.querySelector(".portfolio-amount").textContent = "";
+    }
 }
 function stopPortfolioPress() {
     portfolioPointer = null;
@@ -543,12 +611,12 @@ portfolioEditor.addEventListener("close", () => {
     $("portfolio-error").hidden = true;
     stopPortfolioPress();
 });
-portfolioTitle.addEventListener("contextmenu", e => e.preventDefault());
-portfolioTitle.addEventListener("pointerdown", e => {
+portfolioButton.addEventListener("contextmenu", e => e.preventDefault());
+portfolioButton.addEventListener("pointerdown", e => {
     if (!e.isPrimary || e.button !== 0 || portfolioEditor.open || portfolioPointer) return;
     e.preventDefault();
     portfolioPointer = {id:e.pointerId,start:performance.now(),x:e.clientX,y:e.clientY};
-    try { portfolioTitle.setPointerCapture(e.pointerId); } catch {}
+    try { portfolioButton.setPointerCapture(e.pointerId); } catch {}
     showPortfolio();
 });
 window.addEventListener("pointerup", e => {
@@ -567,12 +635,12 @@ window.addEventListener("pointerup", e => {
     }
 });
 for (const event of ["pointercancel","lostpointercapture"]) {
-    portfolioTitle.addEventListener(event, e => {
+    portfolioButton.addEventListener(event, e => {
         if (portfolioPointer?.id === e.pointerId) stopPortfolioPress();
     });
 }
 // Tastatur: Leertaste/Eingabe halten; Umschalt+Eingabe oder Doppeltippen zum Bearbeiten.
-portfolioTitle.addEventListener("keydown", e => {
+portfolioButton.addEventListener("keydown", e => {
     if (![" ","Enter"].includes(e.key)) return;
     e.preventDefault();
     if (e.repeat || portfolioEditor.open) return;
@@ -580,17 +648,17 @@ portfolioTitle.addEventListener("keydown", e => {
     portfolioKeyHeld = true;
     showPortfolio();
 });
-portfolioTitle.addEventListener("keyup", e => {
+portfolioButton.addEventListener("keyup", e => {
     if (![" ","Enter"].includes(e.key) || !portfolioKeyHeld) return;
     e.preventDefault();
     portfolioKeyHeld = false;
     hidePortfolio();
     if (!portfolioAmounts) openPortfolioEditor();
 });
-portfolioTitle.addEventListener("click", e => {
+portfolioButton.addEventListener("click", e => {
     if (e.detail === 0 && !portfolioKeyHeld && !portfolioEditor.open) openPortfolioEditor();
 });
-portfolioTitle.addEventListener("blur", stopPortfolioPress);
+portfolioButton.addEventListener("blur", stopPortfolioPress);
 window.addEventListener("blur", stopPortfolioPress);
 window.addEventListener("pagehide", stopPortfolioPress);
 document.addEventListener("visibilitychange", () => {
@@ -695,7 +763,10 @@ async function refreshMarket(reset = false) {
     selections();
     $("status").textContent = "Kurse werden aktualisiert …";
     $("dot").classList.remove("online");
-    if (!$("portfolio-hold").hidden || portfolioEditor.open) refreshPortfolioPrices();
+    // Die EUR-Übersicht füllt den Cache ohnehin. Bei anderen Währungen EUR-Kurse
+    // für ein bereits eingerichtetes Guthaben im Hintergrund bereit halten.
+    if (!$("portfolio-hold").hidden || portfolioEditor.open || (portfolioAmounts && quoteCurrency !== "EUR"))
+        refreshPortfolioPrices();
     const results = await Promise.allSettled(Array.from($("coins").children,async card => {
         const coin = card.dataset.coin, market = symbol(coin);
         const buttons = Array.from(card.querySelectorAll(".change"));
@@ -710,7 +781,8 @@ async function refreshMarket(reset = false) {
                     if (portfolioCoins.includes(coin) && market === coin+"EUR") rememberEuroPrice(coin,ticker);
                     return ticker;
                 }),
-                ...overviewPeriods.map(p => p === "1d" ? null : historyFor(market,p))
+                ...overviewPeriods.map(p => p === "1d" ? null : historyFor(market,p).then(series =>
+                    portfolioCoins.includes(coin) && market === coin+"EUR" ? rememberPortfolioHistory(coin,p,series) : series))
             ]);
             if (marketRequest !== request) return;
             const value = Number(ticker.lastPrice);
